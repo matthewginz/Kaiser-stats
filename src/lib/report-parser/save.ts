@@ -123,6 +123,21 @@ export function draftGameId(date: string, league: string): string {
   return `draft-${date}-${league}`;
 }
 
+/** Any saved game on this date (the league never plays twice in a day), whatever its id looks like (scheduled ingest, web import and drafts each name them differently). */
+export async function findGameOnDate(
+  client: SupabaseClient,
+  date: string,
+): Promise<{ gameId: string; status: string; hasScore: boolean } | null> {
+  const { data, error } = await client
+    .from("game_records")
+    .select("game_id, status, home_score")
+    .eq("date", date)
+    .limit(1);
+  if (error) throw new Error(`Could not check for an existing game on ${date}: ${error.message}`);
+  const row = data?.[0];
+  return row ? { gameId: row.game_id, status: row.status, hasScore: row.home_score !== null } : null;
+}
+
 /**
  * If a live draft already created a game_records row for this date/league (real,
  * ground-truth roster/pick numbers — see draft-actions.ts), a later report import for

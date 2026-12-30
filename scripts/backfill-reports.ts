@@ -15,12 +15,20 @@ config({ path: ".env.local" });
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { deriveLeagueFromDate } from "../src/lib/matchday/registration-window";
-import { extractFirstPickAnnotation, parseReportText, resolveExtractionToGameRecord } from "../src/lib/report-parser/parse-report";
-import { saveResolvedGame } from "../src/lib/report-parser/save";
+import {
+  extractFirstPickAnnotation,
+  parseConsistentReport,
+  parseReportText,
+  resolveExtractionToGameRecord,
+} from "../src/lib/report-parser/parse-report";
+import { findGameOnDate, saveResolvedGame } from "../src/lib/report-parser/save";
 import { createServiceRoleClient } from "../src/lib/supabase/client";
 import type { PlayerIdentity } from "../src/lib/stats-engine/types";
 
 const FILENAME_DATE_PATTERN = /^(\d{4}-\d{2}-\d{2})/;
+
+// No web request is waiting here, so ride out a Gemini overload for ~6 minutes.
+const RETRY_DELAYS_MS = [10_000, 30_000, 60_000, 120_000, 120_000];
 
 const DEFAULT_DIR = path.join("private", "sample-reports");
 
@@ -66,6 +74,7 @@ async function main() {
   let saved = 0;
   let skipped = 0;
   let failed = 0;
+  const needsAttention: string[] = [];
   let totalProvisioned = 0;
   let totalFlagged = 0;
 
@@ -77,31 +86,53 @@ async function main() {
 
     console.log(`--- ${file} ---`);
 
+    // The filename always encodes the real game date (e.g. "2025-08-09-saturday.txt").
+    const filenameDate = FILENAME_DATE_PATTERN.exec(gameId)?.[1];
+    if (!filenameDate) {
+      console.error("  FAILED: the filename must start with the game date (YYYY-MM-DD).");
+      failed += 1;
+      continue;
+    }
+    const league = deriveLeagueFromDate(filenameDate);
+
+    // Checked before parsing: costs no Gemini call and can't write player rows.
+    const existing = await findGameOnDate(client, filenameDate);
+    if (existing?.gameId.startsWith("draft-") && !existing.hasScore) {
+      // Only the web import knows how to fill in a live draft's score.
+      needsAttention.push(`${gameId}: NOT SAVED, a live draft exists for this date. Import it at /matches/import.`);
+      console.warn("  Skipped — a live draft is waiting for this report.");
+      skipped += 1;
+      continue;
+    }
+    if (existing) {
+      console.log(`  Skipped — already saved as ${existing.gameId} (${existing.status}).`);
+      skipped += 1;
+      continue;
+    }
+
     let extraction;
     try {
-      extraction = await parseReportText(apiKey, threadText);
+      extraction = await parseConsistentReport(() => parseReportText(apiKey, threadText, RETRY_DELAYS_MS));
     } catch (err) {
       console.error(`  FAILED to parse: ${err instanceof Error ? err.message : err}`);
+      needsAttention.push(`${gameId}: NOT SAVED, the report could not be parsed.`);
       failed += 1;
       continue;
     }
 
-    // The filename always encodes the real date (e.g. "2025-08-09-saturday.txt")
-    // even when the report text itself never states a day name — deriving the
-    // league fallback from that date (rather than a hardcoded "unknown") is
-    // what the admin web UI's import path does too (see report-parser/actions.ts).
-    const filenameDateMatch = FILENAME_DATE_PATTERN.exec(gameId);
-    const fallbackDate = filenameDateMatch?.[1] ?? new Date().toISOString().slice(0, 10);
-    const fallbackLeague = deriveLeagueFromDate(fallbackDate);
+    // The filename wins over the date the model read: a recap sent as a reply
+    // to an older game's thread carries that game's date (2026-11-22).
+    extraction = { ...extraction, date: filenameDate, league };
 
     const resolved = resolveExtractionToGameRecord(
       extraction,
       knownPlayers,
-      { gameId, source: `email:${gameId}`, fallbackDate, fallbackLeague },
+      { gameId, source: `email:${gameId}`, fallbackDate: filenameDate, fallbackLeague: league },
       firstPickRaw,
     );
 
     if (resolved.gameRecord.status === "pending_review") {
+      needsAttention.push(`${gameId}: held for review. ${resolved.gameRecord.reviewReason}`);
       console.warn(`  PENDING REVIEW (hidden from public stats until an admin saves it from Edit match): ${resolved.gameRecord.reviewReason}`);
     }
     if (resolved.firstPickWarning) {
@@ -124,6 +155,7 @@ async function main() {
         skipped += 1;
       } else {
         console.error(`  FAILED to save: ${result.error}`);
+        needsAttention.push(`${gameId}: NOT SAVED. ${result.error}`);
         failed += 1;
       }
       continue;
@@ -142,6 +174,12 @@ async function main() {
     `\nDone. ${saved} saved, ${skipped} skipped (already existed), ${failed} failed.\n` +
       `${totalProvisioned} new players auto-tracked across this run, ${totalFlagged} flagged names logged to unresolved_names_log.`,
   );
+
+  if (needsAttention.length > 0) {
+    console.log(`\nNEEDS ATTENTION:\n${needsAttention.map((line) => `- ${line}`).join("\n")}`);
+  }
+  // A game that wasn't saved must not look like a successful run.
+  if (failed > 0) process.exitCode = 1;
 }
 
 main().catch((err) => {

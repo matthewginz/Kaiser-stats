@@ -72,7 +72,7 @@ export async function listScheduledGames(): Promise<ScheduledGame[]> {
       .from("scheduled_games")
       .select(SCHEDULED_GAME_COLUMNS)
       .is("cancelled_at", null)
-      .or(`and(date.gte.${todayIso},date.lte.${horizonIso}),is_recurring.eq.false`),
+      .or(`and(date.gte.${todayIso},date.lte.${horizonIso}),and(is_recurring.eq.false,date.gte.${todayIso})`),
     client.from("game_checkins").select("game_id, canonical_id").is("removed_at", null),
   ]);
 

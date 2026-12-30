@@ -37,16 +37,40 @@ export { stripGmailChrome };
 // API call, not a re-parse of the same bad text) is the practical fix.
 const MAX_PARSE_ATTEMPTS = 2;
 
-export async function parseReportText(apiKey: string, threadText: string): Promise<RawExtraction> {
+/**
+ * Vadim's closing "Goals:" tally often arrives with its line breaks lost, so
+ * two names run together: "Max-2Jake-2", "YashaAlan", "EmreYura SI-2". The
+ * model then drops or double-counts a goal (2026-12-12, 2026-11-22). Puts the
+ * break back, inside the tally only; the saved report text is untouched.
+ */
+export function separateGluedTallyNames(text: string): string {
+  let inTally = false;
+  return text
+    .split("\n")
+    .map((line) => {
+      const label = /^\s*goals\s*:/i.exec(line)?.[0];
+      if (label !== undefined) inTally = true;
+      else if (line.trim() === "") inTally = false;
+      if (!inTally) return line;
+      const start = label ?? "";
+      return start + line.slice(start.length).replace(/([a-z\d)])(?=[A-Z][a-z])/g, "$1\n");
+    })
+    .join("\n");
+}
+
+export async function parseReportText(
+  apiKey: string,
+  threadText: string,
+  retryDelaysMs?: readonly number[],
+): Promise<RawExtraction> {
   const todayIso = new Date().toISOString().slice(0, 10);
-  const prompt = buildExtractionPrompt(stripGmailChrome(threadText), todayIso);
+  const prompt = buildExtractionPrompt(separateGluedTallyNames(stripGmailChrome(threadText)), todayIso);
 
   let lastMalformedResponse = "";
   for (let attempt = 1; attempt <= MAX_PARSE_ATTEMPTS; attempt++) {
-    // Network/HTTP errors (quota exhaustion, high-demand 503s) propagate
-    // immediately, never retried here — retrying those just burns more of a
-    // daily quota that may already be exhausted, for no chance of success.
-    const responseText = await callGemini(apiKey, prompt);
+    // HTTP errors propagate immediately: callGemini has already retried the
+    // ones worth retrying (overload), and quota errors never are.
+    const responseText = await callGemini(apiKey, prompt, retryDelaysMs);
     try {
       return JSON.parse(responseText) as RawExtraction;
     } catch {
@@ -56,6 +80,41 @@ export async function parseReportText(apiKey: string, threadText: string): Promi
   throw new Error(
     `Gemini did not return valid JSON after ${MAX_PARSE_ATTEMPTS} attempts: ${lastMalformedResponse}`,
   );
+}
+
+const MAX_CONSISTENCY_ATTEMPTS = 3;
+
+/** Whether the model's own goal list adds up to the score it read — before any name was resolved. */
+function extractionAddsUp(extraction: RawExtraction): boolean {
+  const goals = extraction.goals ?? [];
+  const away = goals.filter((g) => g.team === "away").length;
+  return extraction.homeScore === goals.length - away && extraction.awayScore === away;
+}
+
+/**
+ * Parses a report, asking again when the goals the model listed don't add up
+ * to the score it read — usually a one-off misread that a fresh read gets
+ * right. Never picks a version on anything but that check, and if none adds
+ * up the first is returned, to be held for review as before. A goal lost to
+ * an unrecognized name is not retried: rereading can't fix that.
+ */
+export async function parseConsistentReport(
+  parse: () => Promise<RawExtraction>,
+): Promise<RawExtraction> {
+  const first = await parse();
+  if (first.homeScore === null || first.awayScore === null || extractionAddsUp(first)) return first;
+  for (let attempt = 2; attempt <= MAX_CONSISTENCY_ATTEMPTS; attempt++) {
+    try {
+      const again = await parse();
+      // Same final score required, so a retry can't "fix" the sum by changing the score.
+      if (again.homeScore === first.homeScore && again.awayScore === first.awayScore && extractionAddsUp(again)) {
+        return again;
+      }
+    } catch {
+      break; // the first read is still usable
+    }
+  }
+  return first;
 }
 
 export interface ResolvedReport {
@@ -310,9 +369,13 @@ export function resolveExtractionToGameRecord(
   }
 
   const goals: GoalEvent[] = [];
+  const unrecognizedScorers = new Set<string>();
   for (const g of extraction.goals ?? []) {
     const scorerCanonicalId = resolve(g.scorerRaw);
-    if (!scorerCanonicalId) continue; // flagged/ambiguous scorer — don't attribute the goal at all
+    if (!scorerCanonicalId) {
+      unrecognizedScorers.add(g.scorerRaw); // flagged/ambiguous scorer — don't attribute the goal at all
+      continue;
+    }
     const assistCanonicalId = g.assistRaw ? resolve(g.assistRaw) : null;
     goals.push({
       scorerCanonicalId,
@@ -347,6 +410,9 @@ export function resolveExtractionToGameRecord(
     reviewReason = `No stated final score to cross-check the goal events (${homeScore}:${awayScore}).`;
   } else if (goalSumMismatch) {
     reviewReason = `Stated score ${statedHomeScore}:${statedAwayScore}, but goal events add up to ${homeScore}:${awayScore}.`;
+  }
+  if (reviewReason && unrecognizedScorers.size > 0) {
+    reviewReason += ` Goals left out because the scorer wasn't recognized: ${[...unrecognizedScorers].join(", ")}.`;
   }
 
   const gameRecord: GameRecord = {

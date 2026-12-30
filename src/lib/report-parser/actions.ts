@@ -6,8 +6,8 @@ import { deriveLeagueFromDate } from "../matchday/registration-window";
 import { createServiceRoleClient } from "../supabase/client";
 import type { GameRecord, NameResolution, PlayerIdentity } from "../stats-engine/types";
 import { validateMatchEdit, type MatchEditInput } from "./edit-match";
-import { parseReportText, resolveExtractionToGameRecord } from "./parse-report";
-import { findExistingDraftGameId, mergeReportIntoDraftGame, saveResolvedGame, type SaveResult } from "./save";
+import { parseConsistentReport, parseReportText, resolveExtractionToGameRecord } from "./parse-report";
+import { findExistingDraftGameId, findGameOnDate, mergeReportIntoDraftGame, saveResolvedGame, type SaveResult } from "./save";
 
 export interface ReportPreview {
   gameRecord: GameRecord;
@@ -86,7 +86,7 @@ export async function previewReportImport(input: {
 
   let extraction;
   try {
-    extraction = await parseReportText(apiKey, text);
+    extraction = await parseConsistentReport(() => parseReportText(apiKey, text));
   } catch (err) {
     return { ok: false, error: err instanceof Error ? err.message : "Report parsing failed." };
   }
@@ -224,6 +224,21 @@ export async function saveReportImport(
     preview.gameRecord.date,
     preview.gameRecord.league,
   );
+
+  if (!existingDraftGameId) {
+    // The scheduled ingest names a game "2026-12-12-saturday", this form
+    // "report-2026-12-12-saturday", so the id alone never catches a duplicate.
+    const existing = await findGameOnDate(client, preview.gameRecord.date);
+    if (existing) {
+      return {
+        ok: false,
+        error:
+          existing.status === "pending_review"
+            ? "This game is already saved but held for review. Delete it under Matches > Held for review, then save this one."
+            : `A match is already saved for that date (${existing.gameId}).`,
+      };
+    }
+  }
 
   const result = existingDraftGameId
     ? await mergeReportIntoDraftGame(client, {

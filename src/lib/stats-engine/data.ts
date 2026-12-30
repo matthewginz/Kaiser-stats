@@ -97,6 +97,7 @@ interface GameRecordDbRow {
   description: string | null;
   source: string;
   status: GameStatus;
+  review_reason?: string | null;
 }
 
 interface RosterSpotDbRow {
@@ -120,7 +121,7 @@ interface NotableMentionDbRow {
 }
 
 const GAME_RECORD_COLUMNS =
-  "game_id, date, league, home_team_label, away_team_label, home_score, away_score, mvp_canonical_id, description, source, status";
+  "game_id, date, league, home_team_label, away_team_label, home_score, away_score, mvp_canonical_id, description, source, status, review_reason";
 const ROSTER_SPOT_COLUMNS = "game_id, canonical_id, side, pick_number";
 const GOAL_EVENT_COLUMNS = "game_id, scorer_canonical_id, assist_canonical_id, team";
 const NOTABLE_MENTION_COLUMNS = "game_id, canonical_id, quote";
@@ -183,6 +184,7 @@ export function buildGameRecords(
       description: row.description ? redactReportText(row.description) : undefined,
       source: row.source,
       status: row.status,
+      reviewReason: row.review_reason ?? null,
     };
   });
 }

@@ -35,8 +35,14 @@ export default async function MatchesPage({
   const { year: rawYear } = await searchParams;
   const year = isYear(rawYear) ? rawYear : DEFAULT_YEAR;
 
-  const [players, games] = await Promise.all([listPlayers(), listGameRecords()]);
-  const user = await getCurrentUser();
+  const [players, allGames, user] = await Promise.all([
+    listPlayers(),
+    listGameRecords({ includePending: true }),
+    getCurrentUser(),
+  ]);
+  // Held games never render here, only their count, and only to an admin.
+  const games = allGames.filter((g) => g.status !== "pending_review");
+  const heldCount = allGames.length - games.length;
   const playerById = new Map(players.map((p) => [p.canonicalId, p]));
   const sorted = games
     .filter((g) => g.date.startsWith(year))
@@ -49,6 +55,11 @@ export default async function MatchesPage({
         {user?.isAdmin && (
           <a href="/matches/import" className="rulebook-link" data-tour-id="import-report-link">
             + Import match report
+          </a>
+        )}
+        {user?.isAdmin && heldCount > 0 && (
+          <a href="/matches/review" className="rulebook-link">
+            {heldCount} held for review
           </a>
         )}
       </header>

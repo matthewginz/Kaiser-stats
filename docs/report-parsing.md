@@ -112,6 +112,16 @@ same run) accumulate across files so a name seen in file 3 that's already been
 auto-tracked from file 1 doesn't get logged as newly-tracked all over again. Safe to
 re-run: a file whose game already exists is skipped, not duplicated.
 
+## When a report goes wrong
+
+- **Gemini overloaded (5xx):** retried with waits, then once on a fallback model. A quota error (429) is not retried.
+- **Goals don't add up to the score:** the report is read again, up to three times. If it still doesn't add up, the
+  game is saved but held, and listed for admins at `/matches/review`. The reason names any scorer it didn't recognize.
+- **Run-together tally** ("Max-2Jake-2"): the names are separated before the model reads them.
+- **Duplicates:** a date that already has a game is skipped, whatever its `game_id` looks like.
+- `npm run backfill-reports` ends with a NEEDS ATTENTION list and exits 1 if any game wasn't saved.
+- `npm run audit-games` is the read-only weekly check of everything above against the live database.
+
 ## Not yet automated
 
 `npm run parse-report` (the single-file version above) remains useful for a quick local
