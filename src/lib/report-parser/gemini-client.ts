@@ -14,10 +14,52 @@
 // place) is worth it here. Re-check ".../v1beta/models" (free, no quota
 // cost) if this one ever 404s.
 const GEMINI_MODEL = "gemini-3.1-flash-lite";
-const GEMINI_ENDPOINT = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent`;
+// Different model, so usually different capacity: only tried once the pinned
+// model has stayed overloaded through every retry (its free quota is tiny).
+const GEMINI_FALLBACK_MODEL = "gemini-flash-latest";
 
-export async function callGemini(apiKey: string, prompt: string): Promise<string> {
-  const response = await fetch(`${GEMINI_ENDPOINT}?key=${apiKey}`, {
+// "Overloaded, try later" responses. 429 (quota used up) is deliberately not
+// here: retrying it only burns more quota.
+const TRANSIENT_STATUSES = new Set([500, 502, 503, 504]);
+
+/** Short enough for a web request; the backfill script passes a longer schedule. */
+const DEFAULT_RETRY_DELAYS_MS = [1500, 4000];
+
+export class GeminiHttpError extends Error {
+  constructor(
+    readonly status: number,
+    body: string,
+  ) {
+    super(`Gemini API request failed (${status}): ${body}`);
+  }
+}
+
+/**
+ * Calls Gemini, waiting and retrying while it is overloaded, then trying the
+ * fallback model once. Real failure this exists for: the 2026-11-22 game was
+ * lost because every call that Tuesday morning returned 503.
+ */
+export async function callGemini(
+  apiKey: string,
+  prompt: string,
+  retryDelaysMs: readonly number[] = DEFAULT_RETRY_DELAYS_MS,
+): Promise<string> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await requestGemini(GEMINI_MODEL, apiKey, prompt);
+    } catch (err) {
+      if (!(err instanceof GeminiHttpError) || !TRANSIENT_STATUSES.has(err.status)) throw err;
+      const delay = retryDelaysMs[attempt];
+      if (delay === undefined) break;
+      await new Promise((resolve) => setTimeout(resolve, delay));
+    }
+  }
+  return requestGemini(GEMINI_FALLBACK_MODEL, apiKey, prompt);
+}
+
+async function requestGemini(model: string, apiKey: string, prompt: string): Promise<string> {
+  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
+  const response = await fetch(`${endpoint}?key=${apiKey}`, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({
@@ -32,7 +74,7 @@ export async function callGemini(apiKey: string, prompt: string): Promise<string
 
   if (!response.ok) {
     const errorBody = await response.text();
-    throw new Error(`Gemini API request failed (${response.status}): ${errorBody}`);
+    throw new GeminiHttpError(response.status, errorBody);
   }
 
   const data = await response.json();

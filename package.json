@@ -13,7 +13,8 @@
     "backfill": "tsx scripts/backfill-to-supabase.ts",
     "backfill:preview": "tsx scripts/preview-backfill-coverage.ts",
     "parse-report": "tsx scripts/parse-report.ts",
-    "backfill-reports": "tsx scripts/backfill-reports.ts"
+    "backfill-reports": "tsx scripts/backfill-reports.ts",
+    "audit-games": "tsx scripts/audit-games.ts"
   },
   "dependencies": {
     "@supabase/ssr": "^0.12.3",
