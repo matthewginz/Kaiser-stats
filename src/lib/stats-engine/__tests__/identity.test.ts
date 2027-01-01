@@ -108,7 +108,7 @@ describe("rosterDisplayName", () => {
 describe("isUnresolvedLoginStub", () => {
   it("is true for a provisional row with a known email and no roster name (an unresolved login stub)", () => {
     expect(
-      isUnresolvedLoginStub({ status: "provisional", knownEmails: ["mikeginzburg@yahoo.com"], rosterName: null }),
+      isUnresolvedLoginStub({ status: "provisional", knownEmails: ["mike.example@example.com"], rosterName: null }),
     ).toBe(true);
   });
 
@@ -120,7 +120,7 @@ describe("isUnresolvedLoginStub", () => {
     expect(
       isUnresolvedLoginStub({
         status: "provisional",
-        knownEmails: ["mikeginzburg@yahoo.com"],
+        knownEmails: ["mike.example@example.com"],
         rosterName: "Mike Ginzburg",
       }),
     ).toBe(false);
@@ -155,6 +155,20 @@ describe("resolveOnboardingRosterName", () => {
       [historicalPlayer()],
     );
     expect(check).toEqual({ outcome: "merge", targetCanonicalId: "001b" });
+  });
+
+  it.each([
+    ["an admin row", { isAdmin: true }],
+    ["a removed member", { status: "deferred" as const }],
+    ["a row with a known email", { knownEmails: ["real.owner@example.com"] }],
+  ])("refuses to hand over %s just because the name was typed", (_label, overrides) => {
+    const check = resolveOnboardingRosterName(
+      "auto-newperson-example-com",
+      "provisional",
+      "Matthew Rakov",
+      [historicalPlayer(overrides)],
+    );
+    expect(check.outcome).toBe("error");
   });
 
   it("rejects an exact match already claimed by another account", () => {

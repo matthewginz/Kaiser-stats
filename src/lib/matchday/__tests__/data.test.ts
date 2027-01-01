@@ -99,9 +99,9 @@ describe("filterRosterForPicker", () => {
     { canonical_id: "p2", display_name: "Removed Guy", roster_name: null, known_emails: [], status: "deferred" },
     {
       canonical_id: "auto-mikeginzburg-yahoo-com",
-      display_name: "mikeginzburg@yahoo.com",
+      display_name: "mike.example@example.com",
       roster_name: null,
-      known_emails: ["mikeginzburg@yahoo.com"],
+      known_emails: ["mike.example@example.com"],
       status: "provisional",
     },
     { canonical_id: "p3", display_name: "Boris K", roster_name: null, known_emails: [], status: "regular" },
@@ -122,7 +122,7 @@ describe("filterRosterForPicker", () => {
   it("excludes an unresolved login stub (a raw email with no roster name set)", () => {
     const result = filterRosterForPicker(rows, []);
     expect(result.some((p) => p.canonicalId === "auto-mikeginzburg-yahoo-com")).toBe(false);
-    expect(result.some((p) => p.displayName === "mikeginzburg@yahoo.com")).toBe(false);
+    expect(result.some((p) => p.displayName === "mike.example@example.com")).toBe(false);
   });
 
   it("keeps a genuinely new provisional teammate with no known email (not a login stub)", () => {

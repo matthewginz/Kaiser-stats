@@ -20,8 +20,8 @@
     "@supabase/supabase-js": "^2.110.2",
     "csv-parse": "^7.0.1",
     "driver.js": "^1.8.0",
-    "next": "^16.2.10",
-    "nodemailer": "^9.0.3",
+    "next": "^16.5.3",
+    "nodemailer": "^11.4.1",
     "react": "^19.2.7",
     "react-dom": "^19.2.7"
   },

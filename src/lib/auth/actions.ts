@@ -62,7 +62,8 @@ export async function linkPlayerAfterLogin(): Promise<LinkPlayerResult> {
     data: { user },
   } = await supabase.auth.getUser();
 
-  if (!user?.email) return { ok: false, error: "Not signed in." };
+  // Rows are matched by email below, so an unconfirmed address must never link.
+  if (!user?.email || !user.email_confirmed_at) return { ok: false, error: "Not signed in." };
 
   const authUserId = user.id;
   const email = user.email;
@@ -124,6 +125,7 @@ interface OtherPlayerRow {
   leagues: string[] | null;
   status: PlayerIdentity["status"];
   auth_user_id: string | null;
+  is_admin: boolean;
 }
 
 /**
@@ -166,7 +168,7 @@ export async function completeOnboarding(
 
   const { data: othersData } = await serviceRoleClient
     .from("players")
-    .select("canonical_id, display_name, roster_name, aliases, known_emails, leagues, status, auth_user_id")
+    .select("canonical_id, display_name, roster_name, aliases, known_emails, leagues, status, auth_user_id, is_admin")
     .neq("canonical_id", ownRow.canonical_id);
   const others: OnboardingRosterCheckPlayer[] = ((othersData ?? []) as OtherPlayerRow[]).map((row) => ({
     canonicalId: row.canonical_id,
@@ -177,6 +179,7 @@ export async function completeOnboarding(
     leagues: (row.leagues ?? []) as PlayerIdentity["leagues"],
     status: row.status,
     authUserId: row.auth_user_id,
+    isAdmin: row.is_admin,
   }));
 
   const check = resolveOnboardingRosterName(ownRow.canonical_id, ownRow.status, trimmedRosterName, others);

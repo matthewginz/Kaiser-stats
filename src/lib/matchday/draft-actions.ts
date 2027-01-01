@@ -563,6 +563,9 @@ export async function restartDraft(sessionId: number): Promise<ActionResult> {
 }
 
 export async function getLiveDraftState(gameId: string): Promise<DraftSessionState | null> {
+  const admin = await requireAdminResult();
+  if ("ok" in admin) return null;
+
   const session = await fetchLatestSession(gameId);
   if (!session) return null;
 

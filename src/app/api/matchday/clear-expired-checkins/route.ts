@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { isAuthorizedCron } from "@/lib/auth/cron-auth";
 import { getCheckinExpiryUtc } from "@/lib/matchday/registration-window";
 import type { ScheduledLeague } from "@/lib/matchday/types";
 import { createServiceRoleClient } from "@/lib/supabase/client";
@@ -13,8 +14,7 @@ import { createServiceRoleClient } from "@/lib/supabase/client";
 export const dynamic = "force-dynamic";
 
 export async function GET(request: Request) {
-  const authHeader = request.headers.get("authorization");
-  if (authHeader !== `Bearer ${process.env.CRON_SECRET}`) {
+  if (!isAuthorizedCron(request.headers.get("authorization"))) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 

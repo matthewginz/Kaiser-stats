@@ -19,6 +19,7 @@ interface PlayerRow {
   is_admin: boolean;
   onboarding_completed_at: string | null;
   positions: string[] | null;
+  status: string;
 }
 
 /**
@@ -47,11 +48,13 @@ export async function getCurrentUser(): Promise<CurrentUser | null> {
     const serviceRoleClient = createServiceRoleClient();
     const { data } = await serviceRoleClient
       .from("players")
-      .select("canonical_id, display_name, is_admin, onboarding_completed_at, positions")
+      .select("canonical_id, display_name, is_admin, onboarding_completed_at, positions, status")
       .eq("auth_user_id", user.id)
       .maybeSingle<PlayerRow>();
 
-    if (!data) return null;
+    // A removed member (see removeMember in actions.ts) keeps their Supabase
+    // login, so access has to be cut here or removal is only cosmetic.
+    if (!data || data.status === "deferred") return null;
 
     return {
       canonicalId: data.canonical_id,

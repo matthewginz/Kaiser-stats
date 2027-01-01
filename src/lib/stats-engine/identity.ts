@@ -167,7 +167,7 @@ export function createProvisionalIdentityFromEmail(email: string): PlayerIdentit
  *   never exclude them just because nobody's assigned a roster name yet.
  * - createProvisionalIdentityFromEmail (above): an unresolved LOGIN STUB,
  *   whose displayName is literally the raw email (e.g.
- *   "mikeginzburg@yahoo.com") — this is the actual junk that must never
+ *   "mike.example@example.com") — this is the actual junk that must never
  *   surface in a picker.
  * The two are only reliably told apart by `knownEmails`: a roster-provisional
  * player always has `knownEmails: []` (createProvisionalIdentity never sets
@@ -203,6 +203,7 @@ export function rosterDisplayName(player: { displayName: string; rosterName?: st
 
 export interface OnboardingRosterCheckPlayer extends PlayerIdentity {
   authUserId: string | null;
+  isAdmin?: boolean;
 }
 
 export type OnboardingRosterNameCheck =
@@ -260,6 +261,16 @@ export function resolveOnboardingRosterName(
     return {
       outcome: "error",
       error: "That roster name is already linked to another account — ask an admin to sort this out.",
+    };
+  }
+
+  // Player names are public, so typing one proves nothing. Never hand over a
+  // row that carries admin rights, was removed from the league, or already has
+  // a known email (its owner would have matched by email at login instead).
+  if (target.isAdmin || target.status === "deferred" || target.knownEmails.length > 0) {
+    return {
+      outcome: "error",
+      error: "That player needs an admin to link the account — ask an admin to sort this out.",
     };
   }
 
