@@ -1,6 +1,8 @@
 import { redirect } from "next/navigation";
 import { getCurrentUser } from "@/lib/auth/session";
+import { LogOutButton } from "../_components/LogOutButton";
 import { OnboardingForm } from "../_components/OnboardingForm";
+import { PendingNameForm } from "../_components/PendingNameForm";
 
 export default async function OnboardingPage({
   searchParams,
@@ -10,6 +12,26 @@ export default async function OnboardingPage({
   const user = await getCurrentUser();
   if (!user) redirect("/login");
   if (user.onboardingCompleted) redirect("/");
+
+  if (!user.approved) {
+    return (
+      <main>
+        <header className="screen-header-row">
+          <h1 className="screen-header">Waiting for approval</h1>
+        </header>
+        <p className="note">
+          {user.email} isn&apos;t on the league&apos;s email list, so an admin needs to let you in. Add your
+          name so they know who you are, then check back here later.
+        </p>
+        <div className="card">
+          <PendingNameForm initialName={user.displayName === user.email.toLowerCase() ? "" : user.displayName} />
+        </div>
+        <div className="card">
+          <LogOutButton />
+        </div>
+      </main>
+    );
+  }
 
   const { newSignup } = await searchParams;
 

@@ -439,3 +439,15 @@ alter table game_records add column if not exists status text not null default '
 alter table game_records add column if not exists review_reason text;
 alter table game_records add column if not exists stated_home_score integer;
 alter table game_records add column if not exists stated_away_score integer;
+
+-- Emails let in automatically at signup; see migrations/2027-01-02_allowed_emails.sql.
+create table if not exists allowed_emails (
+  email text primary key check (email = lower(btrim(email))),
+  added_at timestamptz not null default now()
+);
+
+-- Service-role only, like every other table: RLS on with no policies.
+alter table allowed_emails enable row level security;
+revoke all on allowed_emails from anon, authenticated;
+-- Needed explicitly for tables created after 2026-10-30.
+grant select, insert, update, delete on allowed_emails to service_role;

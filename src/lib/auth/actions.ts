@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import {
   createProvisionalIdentityFromEmail,
   findPlayerByEmail,
+  isUnresolvedLoginStub,
   resolveOnboardingRosterName,
   type OnboardingRosterCheckPlayer,
 } from "../stats-engine/identity";
@@ -11,11 +12,13 @@ import { isPosition, type Position } from "../stats-engine/positions";
 import type { PlayerIdentity } from "../stats-engine/types";
 import { createServiceRoleClient } from "../supabase/client";
 import { createServerSupabaseClient } from "../supabase/server-client";
+import { isApprovedAccount, isEmailAllowed, normalizeEmail, parseEmails } from "./membership";
 import { getCurrentUser } from "./session";
 
 interface PlayerRow {
   canonical_id: string;
   display_name: string;
+  roster_name: string | null;
   aliases: string[];
   known_emails: string[];
   leagues: string[];
@@ -26,6 +29,7 @@ function toPlayerIdentity(row: PlayerRow): PlayerIdentity {
   return {
     canonicalId: row.canonical_id,
     displayName: row.display_name,
+    rosterName: row.roster_name,
     aliases: row.aliases,
     knownEmails: row.known_emails,
     leagues: row.leagues as PlayerIdentity["leagues"],
@@ -38,6 +42,16 @@ function sanitizePositions(raw: string[]): Position[] {
   return Array.from(new Set(raw.filter(isPosition)));
 }
 
+/** Turns a pending signup into a member. Only ever touches a provisional row, so it can't undo a removal. */
+function approveRow(client: ReturnType<typeof createServiceRoleClient>, canonicalId: string) {
+  return client
+    .from("players")
+    .update({ status: "regular" })
+    .eq("canonical_id", canonicalId)
+    .eq("status", "provisional")
+    .select("canonical_id");
+}
+
 type LinkPlayerResult = { ok: true; needsOnboarding: boolean } | { ok: false; error: string };
 
 /**
@@ -46,8 +60,8 @@ type LinkPlayerResult = { ok: true; needsOnboarding: boolean } | { ok: false; er
  * password) or a successful password login (signInWithPassword) — links the
  * now-authenticated auth user to a players row: an existing player's first
  * login gets their row linked by email match, a never-seen email gets
- * auto-provisioned (never blocked — same never-guess-a-merge philosophy as
- * report/spreadsheet name resolution; see identity.ts). Idempotent — a
+ * auto-provisioned as a pending account, let in right away only if that email
+ * is on the league's list, otherwise once an admin approves it (membership.ts). Idempotent — a
  * returning user with an already-linked row is a no-op. `needsOnboarding`
  * tells the caller whether to route to /onboarding (display name, roster
  * name, and password, all required) instead of straight to / — true for a
@@ -71,11 +85,18 @@ export async function linkPlayerAfterLogin(): Promise<LinkPlayerResult> {
 
   const { data: existingByAuthId } = await serviceRoleClient
     .from("players")
-    .select("onboarding_completed_at")
+    .select("canonical_id, status, onboarding_completed_at")
     .eq("auth_user_id", authUserId)
     .maybeSingle();
 
   if (existingByAuthId) {
+    // Added to the league's list since they signed up: let them in now.
+    if (
+      !isApprovedAccount(existingByAuthId.status, existingByAuthId.onboarding_completed_at) &&
+      (await isEmailAllowed(serviceRoleClient, email))
+    ) {
+      await approveRow(serviceRoleClient, existingByAuthId.canonical_id);
+    }
     // Revalidated here, server-side and authoritative, rather than leaving
     // the client to call router.refresh() right after its own router.push()
     // — that combination raced against itself and could leave the login
@@ -87,7 +108,7 @@ export async function linkPlayerAfterLogin(): Promise<LinkPlayerResult> {
 
   const { data: allPlayers } = await serviceRoleClient
     .from("players")
-    .select("canonical_id, display_name, aliases, known_emails, leagues, status");
+    .select("canonical_id, display_name, roster_name, aliases, known_emails, leagues, status");
 
   const match = findPlayerByEmail((allPlayers ?? []).map(toPlayerIdentity), email);
 
@@ -97,6 +118,11 @@ export async function linkPlayerAfterLogin(): Promise<LinkPlayerResult> {
       .update({ auth_user_id: authUserId })
       .eq("canonical_id", match.canonicalId);
     if (error) return { ok: false, error: "Could not finish signing you in." };
+    // A known player's own email is proof enough. A leftover login stub isn't a
+    // known player, so that one still needs the list or an admin.
+    if (match.status === "provisional" && (!isUnresolvedLoginStub(match) || (await isEmailAllowed(serviceRoleClient, email)))) {
+      await approveRow(serviceRoleClient, match.canonicalId);
+    }
     revalidatePath("/");
     return { ok: true, needsOnboarding: true };
   }
@@ -108,7 +134,7 @@ export async function linkPlayerAfterLogin(): Promise<LinkPlayerResult> {
     aliases: provisional.aliases,
     known_emails: provisional.knownEmails,
     leagues: provisional.leagues,
-    status: provisional.status,
+    status: (await isEmailAllowed(serviceRoleClient, email)) ? "regular" : provisional.status,
     auth_user_id: authUserId,
   });
   if (error) return { ok: false, error: "Could not finish signing you in." };
@@ -161,10 +187,17 @@ export async function completeOnboarding(
 
   const { data: ownRow } = await serviceRoleClient
     .from("players")
-    .select("canonical_id, status")
+    .select("canonical_id, status, onboarding_completed_at")
     .eq("auth_user_id", user.id)
     .maybeSingle();
-  if (!ownRow) return { ok: false, error: "Could not find your account." };
+  if (!ownRow || ownRow.status === "deferred") return { ok: false, error: "Could not find your account." };
+  // Also what stops a stranger from claiming a player by typing their name.
+  if (!isApprovedAccount(ownRow.status, ownRow.onboarding_completed_at)) {
+    return { ok: false, error: "An admin still needs to approve your account." };
+  }
+  if (ownRow.onboarding_completed_at !== null) {
+    return { ok: false, error: "Your profile is already set up. Ask an admin to change your roster name." };
+  }
 
   const { data: othersData } = await serviceRoleClient
     .from("players")
@@ -182,7 +215,16 @@ export async function completeOnboarding(
     isAdmin: row.is_admin,
   }));
 
-  const check = resolveOnboardingRosterName(ownRow.canonical_id, ownRow.status, trimmedRosterName, others);
+  // Approval made the row "regular", but a row created by this email's own login
+  // is still an empty stub that may merge into the person's historical row.
+  const isOwnLoginStub =
+    !!user.email && ownRow.canonical_id === createProvisionalIdentityFromEmail(user.email).canonicalId;
+  const check = resolveOnboardingRosterName(
+    ownRow.canonical_id,
+    isOwnLoginStub ? "provisional" : ownRow.status,
+    trimmedRosterName,
+    others,
+  );
   if (check.outcome === "error") return { ok: false, error: check.error };
 
   // Set the password BEFORE any players-table write: if this fails, nothing
@@ -250,6 +292,7 @@ export async function updateDisplayName(
 ): Promise<{ ok: true } | { ok: false; error: string }> {
   const trimmed = newDisplayName.trim();
   if (!trimmed) return { ok: false, error: "Name can't be empty." };
+  if (trimmed.length > 60) return { ok: false, error: "That name is too long." };
 
   const supabase = await createServerSupabaseClient();
   const {
@@ -376,6 +419,69 @@ export async function restoreMember(canonicalId: string): Promise<{ ok: true } |
   const client = createServiceRoleClient();
   const { error } = await client.from("players").update({ status: "regular" }).eq("canonical_id", canonicalId);
   if (error) return { ok: false, error: "Could not restore that member." };
+
+  revalidatePath("/settings/members");
+  return { ok: true };
+}
+
+/** Lets a pending signup in. Settings > Members. */
+export async function approveMember(canonicalId: string): Promise<{ ok: true } | { ok: false; error: string }> {
+  const admin = await requireAdminResult();
+  if ("ok" in admin) return admin;
+
+  const { data, error } = await approveRow(createServiceRoleClient(), canonicalId);
+  if (error || !data || data.length === 0) return { ok: false, error: "Could not approve that account." };
+
+  revalidatePath("/settings", "layout");
+  return { ok: true };
+}
+
+/**
+ * Adds every address found in the pasted text to the auto-approve list, and
+ * lets in anyone already waiting under one of them. Settings > Members.
+ */
+export async function addAllowedEmails(
+  text: string,
+): Promise<{ ok: true; added: number; approved: number } | { ok: false; error: string }> {
+  const admin = await requireAdminResult();
+  if ("ok" in admin) return admin;
+
+  const emails = parseEmails(text);
+  if (emails.length === 0) return { ok: false, error: "No email addresses found in that text." };
+  if (emails.length > 1000) return { ok: false, error: "That's too many at once (max 1000)." };
+
+  const client = createServiceRoleClient();
+  const { data: added, error } = await client
+    .from("allowed_emails")
+    .upsert(emails.map((email) => ({ email })), { onConflict: "email", ignoreDuplicates: true })
+    .select("email");
+  if (error) return { ok: false, error: "Could not save the list." };
+
+  const { data: waiting } = await client
+    .from("players")
+    .select("canonical_id, known_emails")
+    .eq("status", "provisional")
+    .not("auth_user_id", "is", null)
+    .is("onboarding_completed_at", null);
+  const allowed = new Set(emails);
+  let approved = 0;
+  for (const row of waiting ?? []) {
+    if (!(row.known_emails ?? []).some((e: string) => allowed.has(normalizeEmail(e)))) continue;
+    const { data } = await approveRow(client, row.canonical_id);
+    approved += data?.length ?? 0;
+  }
+
+  revalidatePath("/settings", "layout");
+  return { ok: true, added: added?.length ?? 0, approved };
+}
+
+/** Takes an address off the auto-approve list. Doesn't remove anyone who already joined. */
+export async function removeAllowedEmail(email: string): Promise<{ ok: true } | { ok: false; error: string }> {
+  const admin = await requireAdminResult();
+  if ("ok" in admin) return admin;
+
+  const { error } = await createServiceRoleClient().from("allowed_emails").delete().eq("email", normalizeEmail(email));
+  if (error) return { ok: false, error: "Could not remove that address." };
 
   revalidatePath("/settings/members");
   return { ok: true };

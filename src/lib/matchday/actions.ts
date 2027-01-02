@@ -1,5 +1,6 @@
 "use server";
 
+import { canSeeNames } from "@/lib/auth/privacy";
 import { revalidatePath } from "next/cache";
 import { getCurrentUser } from "@/lib/auth/session";
 import { createProvisionalIdentity, isPlausiblePlayerName, resolvePlayerName } from "@/lib/stats-engine/identity";
@@ -87,7 +88,7 @@ export async function checkInExistingPlayer(
  */
 export async function checkInSelf(gameId: string): Promise<MatchdayActionResult> {
   const user = await getCurrentUser();
-  if (!user) return { ok: false, error: "Not signed in." };
+  if (!canSeeNames(user)) return { ok: false, error: "Not signed in." };
 
   const client = createServiceRoleClient();
 
@@ -137,7 +138,7 @@ export async function checkInSelf(gameId: string): Promise<MatchdayActionResult>
 /** Self-service cancel — a player removing their own check-in, same re-derivation as checkInSelf(). */
 export async function cancelSelfCheckIn(gameId: string): Promise<MatchdayActionResult> {
   const user = await getCurrentUser();
-  if (!user) return { ok: false, error: "Not signed in." };
+  if (!canSeeNames(user)) return { ok: false, error: "Not signed in." };
 
   const client = createServiceRoleClient();
 

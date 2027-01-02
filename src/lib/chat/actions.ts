@@ -1,5 +1,6 @@
 "use server";
 
+import { canSeeNames } from "@/lib/auth/privacy";
 import { revalidatePath } from "next/cache";
 import { getCurrentUser } from "@/lib/auth/session";
 import { createServiceRoleClient } from "@/lib/supabase/client";
@@ -15,7 +16,7 @@ export async function postChatMessage(
   content: string,
 ): Promise<{ ok: true } | { ok: false; error: string }> {
   const user = await getCurrentUser();
-  if (!user) return { ok: false, error: "Not signed in." };
+  if (!canSeeNames(user)) return { ok: false, error: "Not signed in." };
 
   const trimmed = content.trim();
   if (!trimmed) return { ok: false, error: "Message can't be empty." };

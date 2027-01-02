@@ -11,5 +11,5 @@ export const HIDDEN_NAME = "Hidden";
  * hiding with CSS or in a client component would still send the name.
  */
 export function canSeeNames(user: CurrentUser | null): user is CurrentUser {
-  return user !== null && user.onboardingCompleted;
+  return user !== null && user.approved && user.onboardingCompleted;
 }

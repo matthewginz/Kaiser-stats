@@ -2,12 +2,16 @@ import { redirect } from "next/navigation";
 import { createServiceRoleClient } from "@/lib/supabase/client";
 import { createServerSupabaseClient } from "@/lib/supabase/server-client";
 import type { Position } from "@/lib/stats-engine/positions";
+import type { PlayerIdentity } from "@/lib/stats-engine/types";
+import { isApprovedAccount } from "./membership";
 
 export interface CurrentUser {
   canonicalId: string;
   displayName: string;
   isAdmin: boolean;
   email: string;
+  /** False for a signup still waiting on an admin (see membership.ts). They can only see the waiting page. */
+  approved: boolean;
   /** False until completeOnboarding() runs (see src/lib/auth/actions.ts) — gates every page via OnboardingGate. */
   onboardingCompleted: boolean;
   positions: Position[];
@@ -19,7 +23,7 @@ interface PlayerRow {
   is_admin: boolean;
   onboarding_completed_at: string | null;
   positions: string[] | null;
-  status: string;
+  status: PlayerIdentity["status"];
 }
 
 /**
@@ -61,6 +65,7 @@ export async function getCurrentUser(): Promise<CurrentUser | null> {
       displayName: data.display_name,
       isAdmin: data.is_admin,
       email: user.email ?? "",
+      approved: isApprovedAccount(data.status, data.onboarding_completed_at),
       onboardingCompleted: data.onboarding_completed_at !== null,
       positions: (data.positions ?? []) as Position[],
     };

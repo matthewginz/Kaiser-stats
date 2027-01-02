@@ -7,6 +7,7 @@ const member: CurrentUser = {
   displayName: "Ari",
   isAdmin: false,
   email: "ari@example.com",
+  approved: true,
   onboardingCompleted: true,
   positions: [],
 };
@@ -19,5 +20,9 @@ describe("canSeeNames", () => {
 
   it("does not count an account that never finished onboarding", () => {
     expect(canSeeNames({ ...member, onboardingCompleted: false })).toBe(false);
+  });
+
+  it("does not count an account still waiting for approval", () => {
+    expect(canSeeNames({ ...member, approved: false })).toBe(false);
   });
 });
