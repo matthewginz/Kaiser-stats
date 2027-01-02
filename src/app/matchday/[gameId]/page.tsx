@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { canSeeNames } from "@/lib/auth/privacy";
 import { getCurrentUser } from "@/lib/auth/session";
 import { formatMatchDateLabel } from "@/lib/format";
 import { LEAGUE_CAPACITY_BY_LEAGUE, LEAGUE_MINIMUM } from "@/lib/matchday/constants";
@@ -71,7 +72,7 @@ export default async function CheckInPortalPage({
             className="checkedin-toggle checkedin-toggle-capacity"
             triggerLabel={<CapacityRing checkedIn={checkedInCount} capacity={capacity} minimum={LEAGUE_MINIMUM} />}
             triggerAriaLabel={`${checkedInCount} of ${capacity} checked in — click to see who`}
-            names={checkedInNames}
+            names={canSeeNames(user) ? checkedInNames : null}
           />
           <RegistrationStatusBar
             tier={tier}

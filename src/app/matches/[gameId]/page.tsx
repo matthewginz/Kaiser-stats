@@ -1,4 +1,5 @@
 import { notFound } from "next/navigation";
+import { canSeeNames } from "@/lib/auth/privacy";
 import { getCurrentUser } from "@/lib/auth/session";
 import { formatMatchDateLabel, formatScoreLine, getMultiGoalNickname } from "@/lib/format";
 import { listGameRecords, listPlayers } from "@/lib/stats-engine/data";
@@ -9,6 +10,7 @@ import { BackLink } from "../../_components/BackLink";
 import { DeleteMatchButton } from "../../_components/DeleteMatchButton";
 import { GoalChip } from "../../_components/GoalChip";
 import { MvpBadge } from "../../_components/MvpBadge";
+import { NamesHiddenNote } from "../../_components/NamesHiddenNote";
 
 export default async function MatchDetailPage({
   params,
@@ -20,6 +22,20 @@ export default async function MatchDetailPage({
 
   const game = games.find((g) => g.gameId === gameId);
   if (!game) notFound();
+
+  // Everything past the score names someone, so visitors get date and score only.
+  if (!canSeeNames(user)) {
+    return (
+      <main>
+        <BackLink fallbackHref="/matches" />
+        <header className="player-header">
+          <h1 className="screen-header">{formatMatchDateLabel(game.date)}</h1>
+          <p className="player-summary-line">{formatScoreLine(game.homeScore, game.awayScore)}</p>
+        </header>
+        <NamesHiddenNote what="The match report and player stats are" />
+      </main>
+    );
+  }
 
   const playerFor = (canonicalId: string) => players.find((p) => p.canonicalId === canonicalId);
   const nameFor = (canonicalId: string) => {

@@ -5,7 +5,7 @@ const SCORING_ROWS = [
   { stat: "PLUS/MINUS", meaning: "WINS − LOSSES. A cheap derived stat, not an independent measure." },
   {
     stat: "POINTS (legacy)",
-    meaning: "2 × WINS + 1 × TIES — the scoring formula Vadim's spreadsheets used in 2022–2023",
+    meaning: "2 × WINS + 1 × TIES — the scoring formula the organizer's spreadsheets used in 2022–2023",
   },
   {
     stat: "PERCENT (legacy)",
@@ -20,7 +20,7 @@ export default function RulesPage() {
         <h1>Kaiser Rulebook</h1>
         <p className="subtitle">
           How games are organized and how the stats on this site get computed. Where we
-          don't have Vadim's actual rules yet, it's marked as a placeholder rather than
+          don't have the organizer's actual rules yet, it's marked as a placeholder rather than
           guessed.
         </p>
       </header>
@@ -48,7 +48,7 @@ export default function RulesPage() {
               <strong>Assists</strong>
               <p className="note">
                 Tracked as their own counting stat, and counted equally alongside goals when
-                deciding MVP — when Vadim&apos;s report credits an assist, that&apos;s his
+                deciding MVP — when the organizer&apos;s report credits an assist, that&apos;s his
                 own judgment of a real contribution, not noise. Still never used in the power
                 ranking, though: coverage is too sparse and inconsistent (a report has to
                 specifically narrate the buildup) to use as a fair input there.
@@ -63,7 +63,7 @@ export default function RulesPage() {
               <strong>MVP</strong>
               <p className="note">
                 Computed by the app from goals plus assists combined — presented as the
-                app&apos;s own derived call, never as a fact Vadim stated. Ties are broken by
+                app&apos;s own derived call, never as a fact the organizer stated. Ties are broken by
                 the winning team, then by whoever the report&apos;s own narrative
                 specifically calls out; a game with no goals or assists at all falls back to
                 that narrative call alone. Other players&apos; MVP opinions posted in reply
@@ -80,7 +80,7 @@ export default function RulesPage() {
               <p className="note">
                 Plus-minus per game, with a minimum-games floor so small sample sizes
                 can&apos;t dominate. Formula is disclosed on the standings page, not
-                claimed as objective — Vadim&apos;s own ranking formula has changed more
+                claimed as objective — the organizer&apos;s own ranking formula has changed more
                 than once. Average snake-draft pick position is shown alongside it for
                 context (like fantasy sports&apos; performance-vs-ADP) — never a ranking
                 input, since it encodes the captains&apos; priors, not performance.
@@ -136,7 +136,7 @@ export default function RulesPage() {
           </table>
         </div>
         <p className="note">
-          There&apos;s no single &quot;official&quot; ranking formula across every year — Vadim&apos;s
+          There&apos;s no single &quot;official&quot; ranking formula across every year — the organizer&apos;s
           own system sorted by PERCENT in 2022–2023, switched to PLUS/MINUS in 2024 and
           2026, and tracked both in parallel in 2025 (where they disagreed on who was
           #1). This site is transparent about which formula it uses rather than claiming
@@ -170,7 +170,7 @@ export default function RulesPage() {
       <section className="card">
         <h2>Free kick rules</h2>
         <p className="note">
-          From Vadim&apos;s &quot;Rule clarifications&quot; email, verbatim — including
+          From the organizer&apos;s &quot;Rule clarifications&quot; email, verbatim — including
           his own terms (e.g. &quot;pervaja&quot;), not rephrased.
         </p>
         <blockquote className="rule-quote">
@@ -185,7 +185,7 @@ export default function RulesPage() {
         </blockquote>
         <p className="note">
           This is the full on-field rules content collected so far — not necessarily
-          exhaustive of every house rule Vadim enforces informally. More gets added here
+          exhaustive of every house rule the organizer enforces informally. More gets added here
           as more of the archive is read.
         </p>
       </section>

@@ -1,4 +1,6 @@
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
+import { canSeeNames } from "@/lib/auth/privacy";
+import { getCurrentUser } from "@/lib/auth/session";
 import { aggregateStandings, filterSeasonStandingRowsByYear } from "@/lib/stats-engine/aggregate";
 import { listGameRecords, listPlayers, listSeasonStandingRows, listSeasonStatsCutoffs } from "@/lib/stats-engine/data";
 import { mergePlayerSeasonStats, rollupGameRecords, selectStatsEligibleGames } from "@/lib/stats-engine/game-records";
@@ -30,6 +32,9 @@ export default async function PlayerDetailPage({
   params: Promise<{ id: string }>;
   searchParams: Promise<{ year?: string }>;
 }) {
+  // Before any lookup, so a visitor can't even test which player ids exist.
+  if (!canSeeNames(await getCurrentUser())) redirect("/login");
+
   const { id } = await params;
   const { year: rawYear } = await searchParams;
   const year = isYear(rawYear) ? rawYear : DEFAULT_YEAR;

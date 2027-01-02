@@ -1,3 +1,4 @@
+import { canSeeNames } from "@/lib/auth/privacy";
 import { getCurrentUser } from "@/lib/auth/session";
 import { LEAGUE_CAPACITY_BY_LEAGUE } from "@/lib/matchday/constants";
 import { listScheduledGames } from "@/lib/matchday/data";
@@ -66,7 +67,7 @@ export default async function MatchdayPage() {
                     className="checkedin-toggle checkedin-toggle-corner"
                     triggerLabel={`${checkedInCount}/${capacity}`}
                     triggerAriaLabel={`${checkedInCount} of ${capacity} checked in — click to see who`}
-                    names={checkedInNames}
+                    names={canSeeNames(user) ? checkedInNames : null}
                   />
                 )}
                 {user?.isAdmin && <CancelGameButton gameId={game.gameId} date={game.date} />}

@@ -1,7 +1,9 @@
+import { canSeeNames } from "@/lib/auth/privacy";
 import { getCurrentUser } from "@/lib/auth/session";
 import { listGameRecords, listPlayers } from "@/lib/stats-engine/data";
 import { rosterDisplayName } from "@/lib/stats-engine/identity";
 import { MatchCard } from "../_components/MatchCard";
+import { NamesHiddenNote } from "../_components/NamesHiddenNote";
 import { PillTabs } from "../_components/PillTabs";
 import { ScrollRestoration } from "../_components/ScrollRestoration";
 
@@ -37,6 +39,7 @@ export default async function MatchesPage({
 
   const [players, games] = await Promise.all([listPlayers(), listGameRecords()]);
   const user = await getCurrentUser();
+  const showNames = canSeeNames(user);
   const playerById = new Map(players.map((p) => [p.canonicalId, p]));
   const sorted = games
     .filter((g) => g.date.startsWith(year))
@@ -58,13 +61,15 @@ export default async function MatchesPage({
         tabs={YEARS.map((y) => ({ id: y, label: y, href: `/matches?year=${y}` }))}
       />
 
+      {!showNames && <NamesHiddenNote what="Match reports and player names are" />}
+
       {sorted.length === 0 ? (
         <div className="empty-state">
           {year === DEFAULT_YEAR
             ? "No matches recorded in this dataset yet."
             : `No per-game match history has been backfilled for ${year} yet — those seasons only have
               season-total spreadsheets so far. Real per-game data for this year would need to come
-              from parsing Vadim's old report emails for ${year} through the report parser.`}
+              from parsing the organizer's old report emails for ${year} through the report parser.`}
         </div>
       ) : (
         <div className="match-card-list">
@@ -75,10 +80,10 @@ export default async function MatchesPage({
               date={game.date}
               homeScore={game.homeScore}
               awayScore={game.awayScore}
-              description={game.description}
-              mvpName={mvpNameFor(game.mvpCanonicalId, playerById)}
+              description={showNames ? game.description : undefined}
+              mvpName={showNames ? mvpNameFor(game.mvpCanonicalId, playerById) : undefined}
               mvpHref={
-                game.mvpCanonicalId
+                showNames && game.mvpCanonicalId
                   ? `/players/${game.mvpCanonicalId}?year=${year}#game-${game.gameId}`
                   : undefined
               }

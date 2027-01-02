@@ -1,3 +1,5 @@
+import { canSeeNames, HIDDEN_NAME } from "@/lib/auth/privacy";
+import { getCurrentUser } from "@/lib/auth/session";
 import {
   aggregateStandings,
   computeSeasonAwards,
@@ -18,6 +20,7 @@ import { formatPlusMinus, formatWDL } from "@/lib/format";
 import { rosterDisplayName } from "@/lib/stats-engine/identity";
 import { GoldenBootChip } from "./_components/GoldenBootChip";
 import { LeagueTitleChip } from "./_components/LeagueTitleChip";
+import { NamesHiddenNote } from "./_components/NamesHiddenNote";
 import { ResultBadge } from "./_components/ResultBadge";
 import { ScrollRestoration } from "./_components/ScrollRestoration";
 import { SortableHeader } from "./_components/SortableHeader";
@@ -37,10 +40,14 @@ const STREAK_FIRE_THRESHOLD = 5;
 function PlayerNameLink({
   player,
   streak,
+  hidden,
 }: {
   player: { canonicalId: string; displayName: string; rosterName?: string | null };
   streak?: number;
+  /** Signed-out visitor: render neither the name nor the id-bearing link. */
+  hidden: boolean;
 }) {
+  if (hidden) return <span className="leaderboard-name">{HIDDEN_NAME}</span>;
   return (
     <a href={`/players/${player.canonicalId}`} className="leaderboard-name">
       {rosterDisplayName(player)}
@@ -197,12 +204,14 @@ export default async function Home({
   const recentFormSort: RecentFormSort = isRecentFormSort(rawSort) ? rawSort : RECENT_FORM_DEFAULT_SORT;
 
   // Merged (saturday+sunday) only, for now — league split may return in a later slice.
-  const [players, allRows, allGames, cutoffs] = await Promise.all([
+  const [user, players, allRows, allGames, cutoffs] = await Promise.all([
+    getCurrentUser(),
     listPlayers(),
     listSeasonStandingRows(),
     listGameRecords(),
     listSeasonStatsCutoffs(),
   ]);
+  const hidden = !canSeeNames(user);
   const rows = filterSeasonStandingRowsByYear(allRows, year);
   const { players: spreadsheetTotals } = aggregateStandings(rows, players, "merged");
   const eligibleGames = selectStatsEligibleGames(allGames, cutoffs, year);
@@ -342,6 +351,8 @@ export default async function Home({
         />
       </div>
 
+      {hidden && <NamesHiddenNote />}
+
       {tab === "plus-minus" && isSpreadsheetOnlyYear && (
         <p className="note">
           * {year}&rsquo;s totals come from the official season spreadsheet — each player&rsquo;s
@@ -383,10 +394,10 @@ export default async function Home({
               </thead>
               <tbody>
                 {plusMinusRanked.map((p, i) => (
-                  <tr key={p.canonicalId}>
+                  <tr key={hidden ? i : p.canonicalId}>
                     <td className="num">{plusMinusRanks[i]}</td>
                     <td>
-                      <PlayerNameLink player={p} streak={unbeatenStreakByPlayer.get(p.canonicalId)} />
+                      <PlayerNameLink player={p} hidden={hidden} streak={unbeatenStreakByPlayer.get(p.canonicalId)} />
                       {year === ALL_YEARS_ID && (
                         <LeagueTitleChip years={awardTally.get(p.canonicalId)?.leagueTitleYears ?? []} />
                       )}
@@ -440,10 +451,10 @@ export default async function Home({
               </thead>
               <tbody>
                 {goldenBoot.map((p, i) => (
-                  <tr key={p.canonicalId}>
+                  <tr key={hidden ? i : p.canonicalId}>
                     <td className="num">{goldenBootRanks[i]}</td>
                     <td>
-                      <PlayerNameLink player={p} />
+                      <PlayerNameLink player={p} hidden={hidden} />
                       {year === ALL_YEARS_ID && (
                         <GoldenBootChip years={awardTally.get(p.canonicalId)?.goldenBootYears ?? []} />
                       )}
@@ -487,10 +498,10 @@ export default async function Home({
               </thead>
               <tbody>
                 {mvpRanked.map((p, i) => (
-                  <tr key={p.canonicalId}>
+                  <tr key={hidden ? i : p.canonicalId}>
                     <td className="num">{mvpRanks[i]}</td>
                     <td>
-                      <PlayerNameLink player={p} />
+                      <PlayerNameLink player={p} hidden={hidden} />
                     </td>
                     <td className="num">{p.mvpCount}</td>
                   </tr>
@@ -523,10 +534,10 @@ export default async function Home({
               </thead>
               <tbody>
                 {draftPositionRanked.map((p, i) => (
-                  <tr key={p.canonicalId}>
+                  <tr key={hidden ? i : p.canonicalId}>
                     <td className="num">{draftPositionRanks[i]}</td>
                     <td>
-                      <PlayerNameLink player={p} />
+                      <PlayerNameLink player={p} hidden={hidden} />
                     </td>
                     <td className="num">{p.avgDraftPosition.toFixed(1)}</td>
                   </tr>
@@ -566,10 +577,10 @@ export default async function Home({
               </thead>
               <tbody>
                 {assistsRanked.map((p, i) => (
-                  <tr key={p.canonicalId}>
+                  <tr key={hidden ? i : p.canonicalId}>
                     <td className="num">{assistsRanks[i]}</td>
                     <td>
-                      <PlayerNameLink player={p} />
+                      <PlayerNameLink player={p} hidden={hidden} />
                     </td>
                     <td className="num">{p.assists}</td>
                   </tr>
@@ -635,10 +646,10 @@ export default async function Home({
               </thead>
               <tbody>
                 {recentFormRanked.map((p, i) => (
-                  <tr key={p.canonicalId}>
+                  <tr key={hidden ? i : p.canonicalId}>
                     <td className="num">{recentFormRanks[i]}</td>
                     <td>
-                      <PlayerNameLink player={p} />
+                      <PlayerNameLink player={p} hidden={hidden} />
                     </td>
                     <td className="num">{p.gamesPlayed}</td>
                     <td className="num">{p.goals}</td>
